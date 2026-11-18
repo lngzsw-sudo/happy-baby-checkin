@@ -9,6 +9,30 @@
   const LEAVE_TYPES = { sick: 'ลาป่วย', personal: 'ลากิจ', vacation: 'ลาพักร้อน', other: 'อื่นๆ' };
   const LEAVE_STATUS = { pending: ['รออนุมัติ', 'warn'], approved: ['อนุมัติแล้ว', ''], rejected: ['ไม่อนุมัติ', 'bad'], cancelled: ['ยกเลิก', 'mute'] };
   const DAY_NAMES = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
+  // แสดงวันเรียง อาทิตย์ → เสาร์ (รหัสภายใน 1=จันทร์ ... 7=อาทิตย์)
+  const WEEK_ORDER = ['7', '1', '2', '3', '4', '5', '6'];
+  const DAY_FULL = { 1: 'จันทร์', 2: 'อังคาร', 3: 'พุธ', 4: 'พฤหัส', 5: 'ศุกร์', 6: 'เสาร์', 7: 'อาทิตย์' };
+
+  /** กะรายวันของพนักงาน { '1': {start, end}, ... } (รองรับข้อมูลแบบเดิมที่มีกะเดียว) */
+  function scheduleOf(e) {
+    if (e.schedule && Object.keys(e.schedule).length) return e.schedule;
+    const out = {};
+    String(e.workDays || '').split('').forEach((d) => { if (d) out[d] = { start: e.shiftStart, end: e.shiftEnd }; });
+    return out;
+  }
+  /** สรุปกะแบบสั้น เช่น "อา จ อ 08:00–17:00 • พฤ ศ ส 09:30–18:30" */
+  function scheduleSummary(e) {
+    const sc = scheduleOf(e), groups = [];
+    WEEK_ORDER.forEach((d) => {
+      if (!sc[d]) return;
+      const key = sc[d].start + '–' + sc[d].end;
+      let g = groups.find((x) => x.key === key);
+      if (!g) groups.push(g = { key: key, days: [] });
+      g.days.push(DAY_NAMES[d - 1]);
+    });
+    return groups.length ? groups.map((g) => g.days.join(' ') + ' ' + g.key).join(' • ') : 'ยังไม่มีวันทำงาน';
+  }
+  const shiftLabel = (sh) => (sh ? sh.start + ' – ' + sh.end + ' น.' : 'วันหยุด');
 
   const $ = (s, el) => (el || document).querySelector(s);
   const app = $('#app');
@@ -256,10 +280,11 @@
   function renderCheckin() {
     const t = S.me.today, e = S.me.employee;
     const next = !t.in ? 'in' : !t.out ? 'out' : null;
+    const todayShift = 'shift' in t ? t.shift : (t.workDay ? { start: e.shiftStart, end: e.shiftEnd } : null);
     view().innerHTML =
       '<section class="hero"><div class="hero-date">' + esc(fmtDateLong(now())) + '</div>' +
       '<div class="hero-clock" id="clock">' + fmtTime(now()) + '</div>' +
-      '<div class="hero-shift">กะงาน ' + esc(e.shiftStart) + ' – ' + esc(e.shiftEnd) + ' น.</div></section>' +
+      '<div class="hero-shift">' + (todayShift ? 'กะวันนี้ ' + esc(shiftLabel(todayShift)) : 'วันนี้ไม่มีกะ (วันหยุด)') + '</div></section>' +
       (t.leave ? '<div class="banner">วันนี้คุณลางาน (' + esc(t.leave) + ')</div>' :
         !t.workDay ? '<div class="banner">วันนี้เป็นวันหยุดตามกะของคุณ</div>' : '') +
       '<section class="pair">' + stamp('เข้างาน', t.in) + stamp('ออกงาน', t.out) + '</section>' +
@@ -516,13 +541,17 @@
 
   /* ---------- แท็บผู้จัดการ ---------- */
   async function renderAdmin() {
-    const tabs = [['today', 'วันนี้'], ['leaves', 'คำขอลา'], ['staff', 'พนักงาน'], ['report', 'รายงาน'], ['settings', 'ตั้งค่า']];
+    const tabs = [['today', 'วันนี้'], ['history', 'ย้อนหลัง ↗'], ['leaves', 'คำขอลา'], ['staff', 'พนักงาน'], ['report', 'รายงาน'], ['settings', 'ตั้งค่า']];
     view().innerHTML = '<div class="chips" id="at">' + tabs.map((t) =>
       '<button class="chip' + (S.adminTab === t[0] ? ' on' : '') + '" data-t="' + t[0] + '">' + t[1] + '<i hidden></i></button>').join('') +
       '</div><div id="av" style="display:grid;gap:14px"></div>';
     $('#at').addEventListener('click', (ev) => {
       const b = ev.target.closest('.chip');
       if (!b) return;
+      if (b.dataset.t === 'history') { // หน้าประวัติย้อนหลังแยกต่างหาก (เปิดบนคอมพิวเตอร์ได้ด้วย)
+        location.href = 'history.html' + (/[?&]demo=1(&|$)/.test(location.search) ? '?demo=1' : '');
+        return;
+      }
       S.adminTab = b.dataset.t;
       renderAdmin().catch(fail);
     });
@@ -546,17 +575,18 @@
     const nowHm = fmtTime(now()).slice(0, 5);
     let present = 0, late = 0, away = 0, absent = 0;
     const rows = d.rows.map((r) => {
+      const sh = 'shift' in r ? r.shift : (r.workDay ? { start: r.employee.shiftStart, end: r.employee.shiftEnd } : null);
       let status;
       if (r.in) { present++; if (r.in.lateMin > 0) late++; status = recBadges(r.in) + (r.out ? recBadges(r.out) : ''); }
       else if (r.leave) { away++; status = '<span class="badge warn">' + esc(r.leave) + '</span>'; }
       else if (!r.workDay) status = '<span class="badge mute">วันหยุด</span>';
-      else if (nowHm > r.employee.shiftStart) { absent++; status = '<span class="badge bad">ยังไม่เช็คอิน</span>'; }
+      else if (nowHm > sh.start) { absent++; status = '<span class="badge bad">ยังไม่เช็คอิน</span>'; }
       else status = '<span class="badge mute">ยังไม่ถึงเวลา</span>';
       const rec = r.out || r.in;
       const photo = r.in ? safeUrl(r.in.photoUrl) : '';
       return '<div class="item">' + (photo ? '<a href="' + esc(photo) + '" target="_blank" rel="noopener"><img class="thumb" src="' + esc(photo) +
         '" alt="ภาพเช็คอิน" loading="lazy" referrerpolicy="no-referrer"></a>' : avatar(r.employee.pictureUrl, 'avatar')) +
-        '<div class="grow"><b>' + esc(r.employee.name) + '</b><div class="sub">กะ ' + esc(r.employee.shiftStart) + '–' + esc(r.employee.shiftEnd) +
+        '<div class="grow"><b>' + esc(r.employee.name) + '</b><div class="sub">' + (sh ? 'กะ ' + esc(sh.start) + '–' + esc(sh.end) : 'วันหยุด') +
         '</div><div class="badges">' + status + '</div>' +
         (rec ? '<div class="links"><a href="https://www.google.com/maps?q=' + rec.lat + ',' + rec.lng + '" target="_blank" rel="noopener">แผนที่</a>' +
           (r.out && safeUrl(r.out.photoUrl) ? '<a href="' + esc(safeUrl(r.out.photoUrl)) + '" target="_blank" rel="noopener">รูปตอนออก</a>' : '') +
@@ -592,7 +622,7 @@
     setChipCount('staff', list.filter((e) => e.status === 'pending').length);
     av.innerHTML = '<section class="card"><div class="list">' + list.map((e, i) =>
       '<div class="item">' + avatar(e.pictureUrl, 'avatar') + '<div class="grow"><b>' + esc(e.name) + '</b><div class="sub">LINE: ' + esc(e.lineName) +
-      '</div><div class="sub">กะ ' + esc(e.shiftStart) + '–' + esc(e.shiftEnd) + ' • ' + e.workDays.split('').map((n) => DAY_NAMES[n - 1]).join(' ') +
+      '</div><div class="sub">' + esc(scheduleSummary(e)) +
       '</div><div class="badges">' + (e.role === 'manager' ? '<span class="badge">ผู้จัดการ</span>' : '') +
       (e.status === 'pending' ? '<span class="badge warn">รออนุมัติ</span>' : e.status === 'inactive' ? '<span class="badge mute">ปิดใช้งาน</span>' : '') +
       '</div></div><div class="right">' + (e.status === 'pending' ? '<button class="btn sm in" data-approve="' + i + '">อนุมัติ</button> ' : '') +
@@ -615,6 +645,53 @@
   }
   const daysValue = (form) => Array.from(form.querySelectorAll('[name=wd]:checked')).map((c) => c.value).join('');
 
+  /** ตารางกะ 7 วัน: ติ๊กวันทำงาน แล้วกำหนดเวลาเข้า-เลิกงานของแต่ละวัน */
+  function scheduleEditor(sc) {
+    const first = sc[Object.keys(sc).sort()[0]] || { start: '09:00', end: '18:00' };
+    return '<div class="f" style="margin-bottom:6px">กะทำงานรายวัน<small>ติ๊กวันที่ทำงาน แล้วตั้งเวลาเข้า-เลิกงานของแต่ละวัน วันที่ไม่ติ๊กคือวันหยุด</small></div>' +
+      '<div class="sched">' + WEEK_ORDER.map((d) => {
+        const v = sc[d] || first, on = !!sc[d];
+        return '<div class="sched-row' + (on ? '' : ' off') + '" data-d="' + d + '">' +
+          '<label class="sched-day"><input type="checkbox" name="on' + d + '"' + (on ? ' checked' : '') + '><span>' + DAY_FULL[d] + '</span></label>' +
+          '<input type="time" name="st' + d + '" value="' + esc(v.start) + '" aria-label="เวลาเข้างานวัน' + DAY_FULL[d] + '"' + (on ? '' : ' disabled') + '>' +
+          '<span class="sched-dash">–</span>' +
+          '<input type="time" name="en' + d + '" value="' + esc(v.end) + '" aria-label="เวลาเลิกงานวัน' + DAY_FULL[d] + '"' + (on ? '' : ' disabled') + '>' +
+          '<span class="sched-offtext">หยุด</span></div>';
+      }).join('') + '</div>' +
+      '<button type="button" class="btn sm block" id="copyShift" style="margin:8px 0 14px">ใช้เวลาของวันทำงานแรกกับทุกวันที่ติ๊ก</button>';
+  }
+  function bindScheduleEditor(form) {
+    form.querySelectorAll('.sched-row').forEach((row) => {
+      const d = row.dataset.d, box = form['on' + d];
+      box.addEventListener('change', () => {
+        row.classList.toggle('off', !box.checked);
+        form['st' + d].disabled = form['en' + d].disabled = !box.checked;
+      });
+    });
+    $('#copyShift', form).addEventListener('click', () => {
+      const firstOn = WEEK_ORDER.find((d) => form['on' + d].checked);
+      if (!firstOn) return toast('กรุณาติ๊กวันทำงานอย่างน้อย 1 วัน', true);
+      WEEK_ORDER.forEach((d) => {
+        if (!form['on' + d].checked) return;
+        form['st' + d].value = form['st' + firstOn].value;
+        form['en' + d].value = form['en' + firstOn].value;
+      });
+      toast('ตั้งเวลา ' + form['st' + firstOn].value + ' – ' + form['en' + firstOn].value + ' ให้ทุกวันที่ติ๊กแล้ว');
+    });
+  }
+  function readSchedule(form) {
+    const out = {};
+    WEEK_ORDER.forEach((d) => {
+      if (!form['on' + d].checked) return;
+      const st = form['st' + d].value, en = form['en' + d].value;
+      if (!st || !en) throw new Error('กรุณาใส่เวลาของวัน' + DAY_FULL[d] + 'ให้ครบ');
+      if (en <= st) throw new Error('วัน' + DAY_FULL[d] + ': เวลาเลิกงานต้องหลังเวลาเข้างาน');
+      out[d] = { start: st, end: en };
+    });
+    if (!Object.keys(out).length) throw new Error('กรุณาติ๊กวันทำงานอย่างน้อย 1 วัน');
+    return out;
+  }
+
   function editEmployee(e) {
     const opt = (v, label, cur) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + label + '</option>';
     const sh = openModal('<h3>แก้ไขพนักงาน</h3><form id="ef">' +
@@ -622,18 +699,17 @@
       '<div class="grid2"><label class="f">ตำแหน่ง<select name="role">' + opt('staff', 'พนักงาน', e.role) + opt('manager', 'ผู้จัดการ', e.role) + '</select></label>' +
       '<label class="f">สถานะ<select name="status">' + opt('active', 'ใช้งาน', e.status) + opt('pending', 'รออนุมัติ', e.status) +
       opt('inactive', 'ปิดใช้งาน', e.status) + '</select></label></div>' +
-      '<div class="grid2"><label class="f">เวลาเข้างาน<input type="time" name="shiftStart" value="' + esc(e.shiftStart) + '" required></label>' +
-      '<label class="f">เวลาเลิกงาน<input type="time" name="shiftEnd" value="' + esc(e.shiftEnd) + '" required></label></div>' +
-      '<div class="f" style="display:grid;gap:5px;font-size:14px;font-weight:600;margin-bottom:14px">วันทำงาน' + daysInput(e.workDays) + '</div>' +
+      scheduleEditor(scheduleOf(e)) +
       '<div class="row"><button class="btn" type="button" id="ec">ยกเลิก</button><button class="btn primary" type="submit">บันทึก</button></div></form>');
     $('#ec', sh).addEventListener('click', closeModal);
+    bindScheduleEditor($('#ef', sh));
     $('#ef', sh).addEventListener('submit', (ev) => {
       ev.preventDefault();
       const f = ev.target;
       withBusy($('button[type=submit]', f), async () => {
+        const schedule = readSchedule(f);
         await api('adminUpdateEmployee', { userId: e.userId, patch: {
-          name: f.name.value, role: f.role.value, status: f.status.value,
-          shiftStart: f.shiftStart.value, shiftEnd: f.shiftEnd.value, workDays: daysValue(f),
+          name: f.name.value, role: f.role.value, status: f.status.value, schedule: schedule,
         } });
         closeModal();
         toast('บันทึกแล้ว');

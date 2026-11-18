@@ -1,0 +1,61 @@
+/* หน้าประวัติการลงเวลา (ใช้ตัวแปรสีจาก style.css) */
+#page { max-width: 1120px; margin: 0 auto; padding: 0 16px 40px; }
+
+.h-top { display: flex; align-items: center; gap: 12px; padding: 16px 0 12px; }
+.h-top h1 { font-size: 20px; margin: 0; flex: 1; min-width: 0; }
+.h-top h1 small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.h-back { text-decoration: none; color: var(--pink-deep); font-weight: 700; font-size: 14px; white-space: nowrap; }
+
+.filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.filters label.f { margin: 0; min-width: 0; }
+.filters input, .filters select { min-width: 0; max-width: 100%; }
+.quick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.quick .chip { padding: 6px 12px; font-size: 13px; }
+.actions { display: flex; gap: 8px; margin-left: auto; }
+
+.h-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
+.h-stats .stat b { font-size: 20px; }
+
+.day { margin-bottom: 14px; }
+.day > h2 { font-size: 15px; margin: 0 0 8px; padding: 0 2px; display: flex; gap: 8px; align-items: baseline; }
+.day > h2 small { color: var(--muted); font-weight: 400; font-size: 13px; }
+
+.hrow { display: grid; grid-template-columns: minmax(150px, 1.3fr) minmax(0, 1.6fr) minmax(0, 1.6fr) 110px; gap: 12px; align-items: center;
+  padding: 10px 14px; border-top: 1px solid var(--line); }
+.hrow:first-of-type { border-top: 0; }
+.hrow.head { font-size: 12.5px; color: var(--muted); font-weight: 600; padding-top: 4px; padding-bottom: 4px; }
+.hrow .who b { display: block; }
+.hrow .who small { color: var(--muted); font-size: 13px; }
+.punch { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.punch .ph { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; background: #f3eef0; flex: none; cursor: zoom-in; border: 0; padding: 0; }
+.punch .ph img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; display: block; }
+.punch .tm { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.punch .tm.none { color: #d6c8cc; }
+.punch .lbl { display: none; font-size: 12px; color: var(--muted); }
+.hrow .res { text-align: right; }
+.hrow .res .hrs { font-weight: 700; font-variant-numeric: tabular-nums; }
+.hrow .note { grid-column: 1 / -1; font-size: 13px; color: var(--muted); margin-top: -4px; }
+.empty-big { text-align: center; color: var(--muted); padding: 40px 0; }
+
+.detail dl { display: grid; grid-template-columns: 120px 1fr; gap: 6px 10px; margin: 0 0 14px; font-size: 14px; }
+.detail dt { color: var(--muted); }
+.detail dd { margin: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .filters { grid-template-columns: 1fr 1fr; }
+  .actions { margin-left: 0; width: 100%; }
+  .actions .btn { flex: 1; }
+  .h-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hrow.head { display: none; }
+  .hrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 10px; padding: 12px 12px; }
+  .hrow .who { grid-column: 1 / 2; }
+  .hrow .res { grid-column: 2 / 3; grid-row: 1; }
+  .punch .lbl { display: block; }
+  .punch .ph { width: 42px; height: 42px; }
+  .punch .tm { font-size: 16px; }
+}
+@media (min-width: 761px) {
+  .sheet { border-radius: 22px; margin-bottom: 4vh; }
+  .modal { align-items: center; }
+  .toast { bottom: 24px; }
+}

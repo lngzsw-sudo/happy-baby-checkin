@@ -1,4 +1,4 @@
-/* โหมดตัวอย่าง: จำลอง backend ในเบราว์เซอร์ (ใช้เมื่อ config.js ยังไม่ได้ใส่ LIFF_ID / GAS_URL)
+/* โหมดตัวอย่าง: จำลอง backend ในเบราว์เซอร์ (เปิดด้วย ?demo=1 หรือเมื่อ config.js ยังไม่ได้ใส่ LIFF_ID / GAS_URL)
    ข้อมูลอยู่ในหน่วยความจำเท่านั้น รีเฟรชแล้วหาย */
 (function () {
   'use strict';
@@ -12,6 +12,10 @@
   const id = () => Math.random().toString(36).slice(2, 10);
   const err = (code, msg) => { const e = new Error(msg); e.code = code; return e; };
   const LT = { sick: 'ลาป่วย', personal: 'ลากิจ', vacation: 'ลาพักร้อน', other: 'อื่นๆ' };
+  const uniform = (days, st, en) => { const o = {}; days.split('').forEach((d) => { o[d] = { start: st, end: en }; }); return o; };
+  const DEMO_PHOTO = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#ffd6e2"/>' +
+    '<circle cx="200" cy="125" r="55" fill="#f4a3b9"/><rect x="110" y="195" width="180" height="105" rx="60" fill="#f4a3b9"/></svg>');
 
   const ME = 'U-demo-me';
   const db = {
@@ -21,35 +25,58 @@
       notify_group_id: '', daily_summary_hour: '20', alert_no_checkin_min: '30', max_clock_diff_sec: '180', photo_public_link: 'Y', liff_url: '',
     },
     employees: [
-      ['U-demo-me', 'สมหญิง ใจดี', 'manager', 'active'], ['U-demo-2', 'มานี รักเด็ก', 'staff', 'active'],
-      ['U-demo-3', 'ปิติ ขยันงาน', 'staff', 'active'], ['U-demo-4', 'ชูใจ ยิ้มแย้ม', 'staff', 'active'],
-      ['U-demo-5', 'วีระ มาใหม่', 'staff', 'pending'],
-    ].map((e) => ({ userId: e[0], name: e[1], lineName: e[1].split(' ')[0], pictureUrl: '', role: e[2], status: e[3],
-      shiftStart: '09:00', shiftEnd: '18:00', workDays: '123456', registeredAt: addDays(today(), -40) + ' 09:00:00' })),
+      ['U-demo-me', 'สมหญิง ใจดี', 'manager', 'active', uniform('123456', '09:00', '18:00')],
+      // ตัวอย่างพนักงานสลับกะ: ต้นสัปดาห์กะเช้า ปลายสัปดาห์กะสาย หยุดวันพุธ
+      ['U-demo-2', 'มานี รักเด็ก', 'staff', 'active', Object.assign(uniform('712', '08:00', '17:00'), uniform('456', '09:30', '18:30'))],
+      ['U-demo-3', 'ปิติ ขยันงาน', 'staff', 'active', uniform('123456', '09:00', '18:00')],
+      ['U-demo-4', 'ชูใจ ยิ้มแย้ม', 'staff', 'active', uniform('234567', '09:30', '18:30')],
+      ['U-demo-5', 'วีระ มาใหม่', 'staff', 'pending', uniform('123456', '09:00', '18:00')],
+    ].map((e) => ({ userId: e[0], name: e[1], lineName: e[1].split(' ')[0], pictureUrl: '', role: e[2], status: e[3], schedule: e[4],
+      registeredAt: addDays(today(), -40) + ' 09:00:00' })),
     attendance: [],
     leaves: [],
   };
+  db.employees.forEach(syncLegacy);
+
+  /** ค่าแบบเดิม (กะของวันแรก) ให้ตรงกับที่ backend จริงเก็บ */
+  function syncLegacy(e) {
+    const days = Object.keys(e.schedule).sort();
+    e.workDays = days.join('');
+    e.shiftStart = days.length ? e.schedule[days[0]].start : '09:00';
+    e.shiftEnd = days.length ? e.schedule[days[0]].end : '18:00';
+  }
+  const shiftFor = (e, d) => e.schedule[String(dow(d))] || null;
+  const shiftText = (s) => (s ? s.start + '-' + s.end : '');
 
   function rec(userId, date, type, time) {
     const e = db.employees.find((x) => x.userId === userId);
-    const m = toMin(time), s = toMin(e.shiftStart), en = toMin(e.shiftEnd);
+    const sh = shiftFor(e, date);
+    const m = toMin(time), s = sh ? toMin(sh.start) : m, en = sh ? toMin(sh.end) : m;
     return { id: id(), date: date, userId: userId, name: e.name, type: type, serverTime: date + ' ' + time, time: time,
-      lat: 14.4746, lng: 100.1178, accuracyM: 12, distanceM: 16, inArea: 'Y',
+      deviceTime: date + ' ' + time, clockDiffSec: 2, lat: 14.4746, lng: 100.1178, accuracyM: 12, distanceM: 16, inArea: 'Y',
       lateMin: type === 'in' && m - s > 5 ? m - s : 0, earlyMin: type === 'out' && m < en ? en - m : 0, otMin: type === 'out' && m > en ? m - en : 0,
-      photoUrl: '', note: '', flags: '' };
+      photoUrl: DEMO_PHOTO, note: '', flags: '', shift: sh ? shiftText(sh) : 'วันหยุด' };
   }
-  // ประวัติย้อนหลัง 12 วัน + สถานะวันนี้ของเพื่อนร่วมงาน
-  for (let i = 12; i >= 1; i--) {
+  const addMin = (hhmm, n) => { const t = toMin(hhmm) + n; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0') + ':' + String((n * 7 + 13) % 60).padStart(2, '0'); };
+  // ประวัติย้อนหลัง 40 วัน + สถานะวันนี้ของเพื่อนร่วมงาน
+  for (let i = 40; i >= 1; i--) {
     const d = addDays(today(), -i);
     ['U-demo-me', 'U-demo-2', 'U-demo-3', 'U-demo-4'].forEach((u, k) => {
-      if (dow(d) === 7 || (k === 3 && i === 4)) return;
-      db.attendance.push(rec(u, d, 'in', (i + k) % 5 === 0 ? '09:1' + k + ':20' : '08:5' + ((i + k) % 8) + ':10'));
-      if (!(k === 2 && i === 2)) db.attendance.push(rec(u, d, 'out', i % 4 === 0 ? '18:4' + k + ':00' : '18:0' + ((i + k) % 9) + ':30'));
+      const sh = shiftFor(db.employees.find((e) => e.userId === u), d);
+      if (!sh || (k === 3 && i === 4) || (k === 2 && i === 9)) return;
+      db.attendance.push(rec(u, d, 'in', addMin(sh.start, (i + k) % 5 === 0 ? 12 + k : -((i + k) % 8) - 2)));
+      if (!(k === 2 && i === 2)) db.attendance.push(rec(u, d, 'out', addMin(sh.end, i % 4 === 0 ? 40 + k : (i + k) % 9)));
     });
   }
-  db.attendance.push(rec('U-demo-2', today(), 'in', '08:52:41'), rec('U-demo-3', today(), 'in', '09:14:05'));
+  const odd = db.attendance.find((r) => r.userId === 'U-demo-3' && r.date === addDays(today(), -5) && r.type === 'in');
+  if (odd) Object.assign(odd, { inArea: 'N', distanceM: 420, flags: 'OUT_OF_AREA', note: 'ไปรับของที่ร้านส่ง' });
+  const pushToday = (u, t) => { if (shiftFor(db.employees.find((e) => e.userId === u), today())) db.attendance.push(rec(u, today(), 'in', t)); };
+  pushToday('U-demo-2', '08:52:41');
+  pushToday('U-demo-3', '09:14:05');
   db.leaves.push({ id: id(), userId: 'U-demo-4', name: 'ชูใจ ยิ้มแย้ม', leaveType: 'personal', fromDate: addDays(today(), 2), toDate: addDays(today(), 3),
     days: 2, reason: 'พาลูกไปฉีดวัคซีน', status: 'pending', requestedAt: today() + ' 08:00:00' });
+  db.leaves.push({ id: id(), userId: 'U-demo-3', name: 'ปิติ ขยันงาน', leaveType: 'sick', fromDate: addDays(today(), -9), toDate: addDays(today(), -9),
+    days: 1, reason: 'ไข้หวัด', status: 'approved', requestedAt: addDays(today(), -9) + ' 07:00:00' });
 
   const emp = (u) => db.employees.find((e) => e.userId === u);
   const leaveOn = (u, d) => db.leaves.find((l) => l.userId === u && l.status === 'approved' && l.fromDate <= d && d <= l.toDate);
@@ -58,7 +85,8 @@
   const handlers = {
     me() {
       const s = db.settings, d = today(), me = emp(ME);
-      const t = { date: d, in: null, out: null, leave: null, workDay: me.workDays.indexOf(String(dow(d))) >= 0 };
+      const sh = shiftFor(me, d);
+      const t = { date: d, in: null, out: null, leave: null, workDay: !!sh, shift: sh };
       db.attendance.forEach((r) => { if (r.userId === ME && r.date === d) t[r.type] = r; });
       const lv = leaveOn(ME, d);
       if (lv) t.leave = LT[lv.leaveType];
@@ -81,7 +109,7 @@
       if (!b.reason.trim()) throw err('BAD_INPUT', 'กรุณาระบุเหตุผล');
       if (b.fromDate > b.toDate) throw err('BAD_INPUT', 'ช่วงวันที่ลาไม่ถูกต้อง');
       let days = 0;
-      for (let d = b.fromDate; d <= b.toDate; d = addDays(d, 1)) if (dow(d) !== 7) days++;
+      for (let d = b.fromDate; d <= b.toDate; d = addDays(d, 1)) if (shiftFor(emp(ME), d)) days++;
       const l = { id: id(), userId: ME, name: emp(ME).name, leaveType: b.leaveType, fromDate: b.fromDate, toDate: b.toDate, days: days,
         reason: b.reason, status: 'pending', requestedAt: today() };
       db.leaves.push(l);
@@ -93,7 +121,8 @@
       return { date: d, pendingEmployees: db.employees.filter((e) => e.status === 'pending').length,
         pendingLeaves: db.leaves.filter((l) => l.status === 'pending').length,
         rows: db.employees.filter((e) => e.status === 'active').map((e) => {
-          const row = { employee: e, workDay: e.workDays.indexOf(String(dow(d))) >= 0, in: null, out: null, leave: null };
+          const sh = shiftFor(e, d);
+          const row = { employee: e, workDay: !!sh, shift: sh, in: null, out: null, leave: null };
           db.attendance.forEach((r) => { if (r.userId === e.userId && r.date === d) row[r.type] = r; });
           const lv = leaveOn(e.userId, d);
           if (lv) row.leave = LT[lv.leaveType];
@@ -104,8 +133,14 @@
     adminDecideLeave(b) { db.leaves.find((l) => l.id === b.id).status = b.decision; return {}; },
     adminEmployees() { return { employees: db.employees }; },
     adminUpdateEmployee(b) {
-      if (b.patch.workDays === '') throw err('BAD_INPUT', 'กรุณาเลือกวันทำงานอย่างน้อย 1 วัน');
-      Object.assign(emp(b.userId), b.patch);
+      const e = emp(b.userId), p = Object.assign({}, b.patch);
+      if (p.schedule) {
+        const days = Object.keys(p.schedule);
+        if (!days.length) throw err('BAD_INPUT', 'กรุณาเลือกวันทำงานอย่างน้อย 1 วัน');
+        days.forEach((d) => { if (toMin(p.schedule[d].end) <= toMin(p.schedule[d].start)) throw err('BAD_INPUT', 'เวลาเลิกงานต้องหลังเวลาเข้างาน'); });
+      }
+      Object.assign(e, p);
+      syncLegacy(e);
       return {};
     },
     adminSettings() { return { settings: db.settings, sheetUrl: '' }; },
@@ -119,11 +154,12 @@
         for (let d = b.month + '-01'; d.slice(0, 7) === b.month && d <= t; d = addDays(d, 1)) {
           const day = {};
           db.attendance.forEach((r) => { if (r.userId === e.userId && r.date === d) day[r.type] = r; });
-          const work = e.workDays.indexOf(String(dow(d))) >= 0;
+          const work = !!shiftFor(e, d);
           if (work) row.scheduled++;
           if (day.in) {
             row.present++;
             if (day.in.lateMin > 0) { row.late++; row.lateMin += day.in.lateMin; }
+            if (day.in.inArea !== 'Y') row.outside++;
             if (day.out) { if (day.out.earlyMin > 0) row.earlyOut++; row.otMin += day.out.otMin; row.hours += (toMin(day.out.time) - toMin(day.in.time)) / 60; }
             else if (d < t) row.noCheckout++;
           } else if (work) { if (leaveOn(e.userId, d)) row.leave++; else if (d < t) row.absent++; }
@@ -131,6 +167,29 @@
         row.hours = Math.round(row.hours * 10) / 10;
         return row;
       }) };
+    },
+    adminHistory(b) {
+      const t = today();
+      const to = b.to > t ? t : b.to, from = b.from;
+      if (from > to) throw err('BAD_INPUT', 'ช่วงวันที่ไม่ถูกต้อง');
+      if (from < addDays(to, -92)) throw err('BAD_INPUT', 'ดูได้ครั้งละไม่เกิน 93 วัน');
+      const rows = [];
+      for (let d = to; d >= from; d = addDays(d, -1)) {
+        db.employees.forEach((e) => {
+          if (e.status !== 'active' || (b.userId && e.userId !== b.userId)) return;
+          const day = {};
+          db.attendance.forEach((r) => { if (r.userId === e.userId && r.date === d) day[r.type] = r; });
+          const planned = d >= e.registeredAt.slice(0, 10) ? shiftFor(e, d) : null;
+          if (!day.in && !day.out && !planned) return;
+          const lv = leaveOn(e.userId, d);
+          const status = day.in ? 'present' : lv ? 'leave' : d < t ? 'absent' : 'waiting';
+          const hours = day.in && day.out ? Math.round((toMin(day.out.time) - toMin(day.in.time)) / 6) / 10 : 0;
+          rows.push({ date: d, userId: e.userId, name: e.name, shift: (day.in || day.out || {}).shift || shiftText(planned),
+            in: day.in || null, out: day.out || null, leave: lv ? LT[lv.leaveType] : null, status: status, hours: hours });
+        });
+      }
+      return { from: from, to: to, rows: rows,
+        employees: db.employees.filter((e) => e.status !== 'pending').map((e) => ({ userId: e.userId, name: e.name })) };
     },
   };
 
