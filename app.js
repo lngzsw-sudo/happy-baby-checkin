@@ -159,8 +159,10 @@
     if (r.type === 'in') b.push(r.lateMin > 0 ? '<span class="badge warn">สาย ' + r.lateMin + ' นาที</span>' : '<span class="badge">ตรงเวลา</span>');
     if (r.earlyMin > 0) b.push('<span class="badge warn">ออกก่อน ' + r.earlyMin + ' นาที</span>');
     if (r.otMin >= 30) b.push('<span class="badge">OT ' + r.otMin + ' นาที</span>');
-    if (r.inArea !== 'Y') b.push('<span class="badge bad">นอกพื้นที่</span>');
+    if (r.inArea === 'N') b.push('<span class="badge bad">นอกพื้นที่</span>');
     const f = String(r.flags || '');
+    if (f.indexOf('MANUAL') >= 0) b.push('<span class="badge mute">ผู้จัดการเพิ่ม</span>');
+    else if (f.indexOf('EDITED') >= 0) b.push('<span class="badge mute">ผู้จัดการแก้เวลา</span>');
     if (f.indexOf('CLOCK_DIFF') >= 0) b.push('<span class="badge bad">นาฬิกาไม่ตรง</span>');
     if (f.indexOf('PHOTO_FILE') >= 0) b.push('<span class="badge bad">ภาพไม่ได้ถ่ายสด</span>');
     return b.join('');
@@ -588,7 +590,7 @@
         '" alt="ภาพเช็คอิน" loading="lazy" referrerpolicy="no-referrer"></a>' : avatar(r.employee.pictureUrl, 'avatar')) +
         '<div class="grow"><b>' + esc(r.employee.name) + '</b><div class="sub">' + (sh ? 'กะ ' + esc(sh.start) + '–' + esc(sh.end) : 'วันหยุด') +
         '</div><div class="badges">' + status + '</div>' +
-        (rec ? '<div class="links"><a href="https://www.google.com/maps?q=' + rec.lat + ',' + rec.lng + '" target="_blank" rel="noopener">แผนที่</a>' +
+        (rec ? '<div class="links">' + (rec.lat ? '<a href="https://www.google.com/maps?q=' + rec.lat + ',' + rec.lng + '" target="_blank" rel="noopener">แผนที่</a>' : '') +
           (r.out && safeUrl(r.out.photoUrl) ? '<a href="' + esc(safeUrl(r.out.photoUrl)) + '" target="_blank" rel="noopener">รูปตอนออก</a>' : '') +
           (rec.note ? '<span class="sub">“' + esc(rec.note) + '”</span>' : '') + '</div>' : '') +
         '</div><div class="right times">' + (r.in ? hm(r.in.time) : '--:--') + '<br>' + (r.out ? hm(r.out.time) : '--:--') + '</div></div>';

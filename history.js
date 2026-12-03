@@ -125,7 +125,7 @@
       '</select></label></form>' +
       '<div class="quick"><button class="chip" data-q="today">วันนี้</button><button class="chip" data-q="7">7 วันล่าสุด</button>' +
       '<button class="chip" data-q="month">เดือนนี้</button><button class="chip" data-q="last">เดือนที่แล้ว</button>' +
-      '<div class="actions"><button class="btn sm" id="csv" type="button">⬇ ดาวน์โหลด CSV</button></div></div></section>' +
+      '<div class="actions"><button class="btn sm" id="addrec" type="button">＋ เพิ่มรายการ</button><button class="btn sm" id="csv" type="button">⬇ ดาวน์โหลด CSV</button></div></div></section>' +
       '<div class="h-stats" id="stats"></div><div id="list"></div>';
     const f = $('#ff');
     f.from.value = S.from;
@@ -152,9 +152,12 @@
       load();
     });
     $('#csv').addEventListener('click', downloadCsv);
+    $('#addrec').addEventListener('click', () => { if (S.data) editTime(null); });
     $('#list').addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-photo]');
-      if (b) showDetail(b.dataset.photo);
+      if (b) return showDetail(b.dataset.photo);
+      const ed = ev.target.closest('[data-edit]');
+      if (ed) editTime(S.data.rows[Number(ed.dataset.edit)]);
     });
   }
 
@@ -214,6 +217,9 @@
     const photo = safeUrl(p.photoUrl);
     const badges = [];
     if (p.otMin >= 30) badges.push('<span class="badge">OT ' + p.otMin + ' นาที</span>');
+    const fl = String(p.flags || '');
+    if (fl.indexOf('MANUAL') >= 0) badges.push('<span class="badge mute">เพิ่มเอง</span>');
+    else if (fl.indexOf('EDITED') >= 0) badges.push('<span class="badge mute">แก้จาก ' + esc(hm(p.origTime)) + '</span>');
     if (p.inArea === 'N') badges.push('<span class="badge bad">ห่าง ' + p.distanceM + ' ม.</span>');
     return '<div class="punch">' + (photo ? '<button class="ph" type="button" data-photo="' + esc(p.id) + '" aria-label="ดูรายละเอียด' + label +
       '"><img src="' + esc(photo) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></button>' : '') +
@@ -246,13 +252,20 @@
       '<div class="hrow head"><div>พนักงาน</div><div>เข้างาน</div><div>ออกงาน</div><div class="res">ผล</div></div>' +
       g.rows.map((r) => {
         const iss = issuesOf(r);
-        const notes = [r.in && r.in.note, r.out && r.out.note].filter(Boolean);
+        const notes = [r.in && r.in.note, r.out && r.out.note].filter(Boolean).map((x) => 'หมายเหตุ: ' + x);
+        const edits = [];
+        [r.in, r.out].forEach((p) => {
+          if (!p || !p.editedBy) return;
+          const t = '✏️ ' + p.editedBy + ' แก้เวลา: ' + p.editReason;
+          if (edits.indexOf(t) < 0) edits.push(t);
+        });
         return '<div class="hrow"><div class="who"><b>' + esc(r.name) + '</b><small>' + esc(fmtShift(r.shift)) + '</small></div>' +
           punch(r.in, 'เข้างาน') + punch(r.out, 'ออกงาน') +
           '<div class="res"><div class="badges" style="justify-content:flex-end">' + statusBadge(r) +
           iss.map((x) => '<span class="badge bad">' + esc(x) + '</span>').join('') + '</div>' +
-          (r.hours ? '<div class="hrs">' + r.hours + ' ชม.</div>' : '') + '</div>' +
-          (notes.length ? '<div class="note">หมายเหตุ: ' + notes.map(esc).join(' • ') + '</div>' : '') + '</div>';
+          (r.hours ? '<div class="hrs">' + r.hours + ' ชม.</div>' : '') +
+          '<button class="edit-link" type="button" data-edit="' + S.data.rows.indexOf(r) + '">✏️ แก้เวลา</button></div>' +
+          (notes.length || edits.length ? '<div class="note">' + notes.concat(edits).map(esc).join(' • ') + '</div>' : '') + '</div>';
       }).join('') + '</div></section>').join('');
   }
 
@@ -269,6 +282,7 @@
       '<dl>' +
       item('วันที่', esc(thShort(rec.date))) +
       item('เวลา (ระบบ)', esc(rec.time) + ' น.') +
+      (rec.editedBy ? item('แก้ไข', 'เวลาเดิม ' + esc(rec.origTime || '-') + ' • โดย ' + esc(rec.editedBy) + ' • ' + esc(rec.editReason)) : '') +
       (rec.deviceTime ? item('เวลาในเครื่อง', esc(String(rec.deviceTime).slice(11, 19)) + ' (ต่าง ' + esc(rec.clockDiffSec) + ' วินาที)') : '') +
       item('กะ', esc(fmtShift(row.shift) || '-')) +
       (rec.type === 'in' ? item('สาย', rec.lateMin > 0 ? rec.lateMin + ' นาที' : 'ไม่สาย') :
@@ -281,6 +295,41 @@
       '<button class="btn primary" type="button" data-close>ปิด</button></div>');
   }
 
+  /* ---------- แก้เวลาย้อนหลัง ---------- */
+  /** row = แถวที่จะแก้ หรือ null เพื่อเพิ่มรายการของวันที่ไม่มีในตาราง (เช่น มาทำงานวันหยุด) */
+  function editTime(row) {
+    openModal('<h3>' + (row ? 'แก้เวลา • ' + esc(row.name) : 'เพิ่มรายการลงเวลา') + '</h3><form id="et">' +
+      (row ? '<p class="et-sub">' + esc(thDay(row.date)) + (row.shift ? ' • ' + esc(fmtShift(row.shift)) : '') + '</p>' :
+        '<div class="grid2"><label class="f">พนักงาน<select name="userId" required><option value="">เลือก…</option>' + S.data.employees.map((e) =>
+          '<option value="' + esc(e.userId) + '">' + esc(e.name) + '</option>').join('') + '</select></label>' +
+        '<label class="f">วันที่<input type="date" name="date" max="' + todayStr() + '" value="' + S.to + '" required></label></div>') +
+      '<div class="grid2"><label class="f">เวลาเข้างาน<input type="time" name="tin" value="' + (row && row.in ? hm(row.in.time) : '') + '" required></label>' +
+      '<label class="f">เวลาออกงาน<input type="time" name="tout" value="' + (row && row.out ? hm(row.out.time) : '') + '"' + (row && row.out ? ' required' : '') + '></label></div>' +
+      '<label class="f">เหตุผล<textarea name="reason" maxlength="200" required placeholder="เช่น ลืมเช็คเอาท์"></textarea></label>' +
+      '<p class="et-sub">ระบบจะเก็บเวลาเดิม ชื่อผู้แก้ และเหตุผลไว้ และแจ้งเข้ากลุ่ม LINE (หากเปิดแจ้งเตือน)</p>' +
+      '<div class="row"><button class="btn" type="button" data-close>ยกเลิก</button><button class="btn primary" type="submit">บันทึก</button></div></form>');
+    const f = $('#et');
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (f.tout.value && f.tout.value <= f.tin.value) return toast('เวลาออกงานต้องหลังเวลาเข้างาน', true);
+      const btn = $('button[type=submit]', f);
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก…';
+      try {
+        await api('adminEditTime', { userId: row ? row.userId : f.userId.value, date: row ? row.date : f.date.value,
+          add: !row, in: f.tin.value, out: f.tout.value, reason: f.reason.value });
+        modalRoot.innerHTML = '';
+        toast('บันทึกเวลาแล้ว');
+        load();
+      } catch (e) {
+        toast(e.message, true);
+        btn.disabled = false;
+        btn.textContent = 'บันทึก';
+      }
+    });
+  }
+
   /* ---------- ส่งออก CSV (เปิดใน Excel ได้) ---------- */
   function downloadCsv() {
     const rows = (S.data ? S.data.rows : []).filter(matches);
@@ -288,12 +337,14 @@
     const statusText = (r) => (r.status === 'present' ? (r.in.lateMin > 0 ? 'มาสาย' : 'มาทำงาน') : r.status === 'leave' ? (r.leave || 'ลา')
       : r.status === 'absent' ? 'ขาด' : 'ยังไม่เช็คอิน');
     const head = ['วันที่', 'ชื่อ', 'กะ', 'สถานะ', 'เวลาเข้า', 'เวลาออก', 'สาย (นาที)', 'ออกก่อน (นาที)', 'OT (นาที)', 'ชั่วโมงทำงาน',
-      'ระยะตอนเข้า (ม.)', 'ระยะตอนออก (ม.)', 'ข้อสังเกต', 'หมายเหตุ', 'รูปตอนเข้า', 'รูปตอนออก'];
+      'ระยะตอนเข้า (ม.)', 'ระยะตอนออก (ม.)', 'ข้อสังเกต', 'หมายเหตุ', 'รูปตอนเข้า', 'รูปตอนออก', 'แก้เวลาโดย', 'เหตุผลที่แก้', 'เวลาเข้าเดิม', 'เวลาออกเดิม'];
+    const uniq = (r, k) => [r.in && r.in[k], r.out && r.out[k]].filter((v, i, all) => v && all.indexOf(v) === i).join(' / ');
     const data = rows.map((r) => [r.date, r.name, r.shift, statusText(r), r.in ? r.in.time : '', r.out ? r.out.time : '',
       r.in ? r.in.lateMin : '', r.out ? r.out.earlyMin : '', r.out ? r.out.otMin : '', r.hours || '',
-      r.in ? r.in.distanceM : '', r.out ? r.out.distanceM : '', issuesOf(r).join(', '),
+      r.in && r.in.inArea !== '-' ? r.in.distanceM : '', r.out && r.out.inArea !== '-' ? r.out.distanceM : '', issuesOf(r).join(', '),
       [r.in && r.in.note, r.out && r.out.note].filter(Boolean).join(' / '),
-      r.in && /^https:/.test(r.in.photoUrl) ? r.in.photoUrl : '', r.out && /^https:/.test(r.out.photoUrl) ? r.out.photoUrl : '']);
+      r.in && /^https:/.test(r.in.photoUrl) ? r.in.photoUrl : '', r.out && /^https:/.test(r.out.photoUrl) ? r.out.photoUrl : '',
+      uniq(r, 'editedBy'), uniq(r, 'editReason'), (r.in && r.in.origTime) || '', (r.out && r.out.origTime) || '']);
     const cell = (v) => {
       let t = String(v === null || v === undefined ? '' : v);
       if (/^[=+\-@]/.test(t)) t = "'" + t; // กันสูตรใน Excel

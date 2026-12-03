@@ -159,7 +159,7 @@
           if (day.in) {
             row.present++;
             if (day.in.lateMin > 0) { row.late++; row.lateMin += day.in.lateMin; }
-            if (day.in.inArea !== 'Y') row.outside++;
+            if (day.in.inArea === 'N') row.outside++;
             if (day.out) { if (day.out.earlyMin > 0) row.earlyOut++; row.otMin += day.out.otMin; row.hours += (toMin(day.out.time) - toMin(day.in.time)) / 60; }
             else if (d < t) row.noCheckout++;
           } else if (work) { if (leaveOn(e.userId, d)) row.leave++; else if (d < t) row.absent++; }
@@ -167,6 +167,29 @@
         row.hours = Math.round(row.hours * 10) / 10;
         return row;
       }) };
+    },
+    adminEditTime(b) {
+      if (!b.reason.trim()) throw err('BAD_INPUT', 'กรุณาระบุเหตุผลที่แก้เวลา');
+      const cur = {};
+      db.attendance.forEach((r) => { if (r.userId === b.userId && r.date === b.date) cur[r.type] = r; });
+      if (b.add && (cur.in || cur.out)) throw err('BAD_INPUT', 'วันนั้นมีเวลาลงไว้แล้ว กรุณากด แก้เวลา ที่รายการเดิม');
+      if (!b.in) throw err('BAD_INPUT', 'กรุณาใส่เวลาเข้างาน');
+      if (cur.out && !b.out) throw err('BAD_INPUT', 'ลบเวลาที่ลงไว้แล้วไม่ได้ แก้เป็นเวลาที่ถูกต้องได้เท่านั้น');
+      if (b.out && b.out <= b.in) throw err('BAD_INPUT', 'เวลาออกงานต้องหลังเวลาเข้างาน');
+      const changes = [];
+      ['in', 'out'].forEach((t) => {
+        const old = cur[t];
+        if (!b[t] || (old && old.time.slice(0, 5) === b[t])) return;
+        const n = rec(b.userId, b.date, t, b[t] + ':00');
+        const ed = { editedBy: emp(ME).name, editedAt: today() + ' ' + ts(new Date()), editReason: b.reason };
+        if (old) {
+          Object.assign(old, ed, { origTime: old.origTime || old.time, time: n.time, serverTime: n.serverTime, lateMin: n.lateMin, earlyMin: n.earlyMin,
+            otMin: n.otMin, flags: (old.flags ? old.flags + ',' : '') + 'EDITED' });
+        } else db.attendance.push(Object.assign(n, ed, { origTime: '', photoUrl: '', inArea: '-', flags: 'MANUAL', lat: 0, lng: 0, distanceM: 0, accuracyM: 0, deviceTime: '' }));
+        changes.push(t);
+      });
+      if (!changes.length) throw err('BAD_INPUT', 'เวลาไม่ได้เปลี่ยนจากเดิม');
+      return { changes: changes };
     },
     adminHistory(b) {
       const t = today();
