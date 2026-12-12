@@ -177,3 +177,9 @@ div.f small { font-weight: 400; color: var(--muted); }
 .sched-row.off input[type=time], .sched-row.off .sched-dash { display: none; }
 .sched-row.off .sched-offtext { display: block; grid-column: 2 / 5; color: var(--muted); font-size: 14px; }
 .sched-row.off .sched-day span { color: var(--muted); }
+
+/* กะ 7 วันข้างหน้า */
+.upcoming .up-row { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
+.upcoming .up-row:first-of-type { border-top: 0; }
+.upcoming .up-row span:first-child { flex: 1; }
+.up-link { display: block; margin-top: 10px; text-align: center; color: var(--pink-deep); font-weight: 700; text-decoration: none; font-size: 14.5px; }

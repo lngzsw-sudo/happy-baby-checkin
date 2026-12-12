@@ -23,6 +23,7 @@
       shop_name: 'Happy Baby', shop_lat: '14.4745', shop_lng: '100.1177', radius_m: '150', allow_outside: 'N', max_accuracy_m: '150',
       late_grace_min: '5', default_shift_start: '09:00', default_shift_end: '18:00', default_work_days: '123456', notify_mode: 'all',
       notify_group_id: '', daily_summary_hour: '20', alert_no_checkin_min: '30', max_clock_diff_sec: '180', photo_public_link: 'Y', liff_url: '',
+      shift_presets: 'เช้า=08:00-17:00;บ่าย=09:30-18:30',
     },
     employees: [
       ['U-demo-me', 'สมหญิง ใจดี', 'manager', 'active', uniform('123456', '09:00', '18:00')],
@@ -35,6 +36,7 @@
       registeredAt: addDays(today(), -40) + ' 09:00:00' })),
     attendance: [],
     leaves: [],
+    roster: {}, // 'userId|date' -> {start,end} | {off:true}
   };
   db.employees.forEach(syncLegacy);
 
@@ -45,7 +47,14 @@
     e.shiftStart = days.length ? e.schedule[days[0]].start : '09:00';
     e.shiftEnd = days.length ? e.schedule[days[0]].end : '18:00';
   }
-  const shiftFor = (e, d) => e.schedule[String(dow(d))] || null;
+  const weekly = (e, d) => e.schedule[String(dow(d))] || null;
+  const shiftFor = (e, d) => {
+    const r = db.roster[e.userId + '|' + d];
+    if (r) return r.off ? null : { start: r.start, end: r.end };
+    return weekly(e, d);
+  };
+  const presets = () => String(db.settings.shift_presets || '').split(';').map((x) => x.match(/^\s*([^=]+?)\s*=\s*(\d{2}:\d{2})-(\d{2}:\d{2})\s*$/))
+    .filter(Boolean).map((m) => ({ name: m[1], start: m[2], end: m[3] }));
   const shiftText = (s) => (s ? s.start + '-' + s.end : '');
 
   function rec(userId, date, type, time) {
@@ -78,6 +87,12 @@
   db.leaves.push({ id: id(), userId: 'U-demo-3', name: 'ปิติ ขยันงาน', leaveType: 'sick', fromDate: addDays(today(), -9), toDate: addDays(today(), -9),
     days: 1, reason: 'ไข้หวัด', status: 'approved', requestedAt: addDays(today(), -9) + ' 07:00:00' });
 
+  for (let i = 0; i < 45; i++) {
+    const d = addDays(today(), i);
+    if (dow(d) !== 3) continue;
+    db.roster['U-demo-2|' + d] = Math.floor(i / 7) % 2 ? { start: '09:30', end: '18:30' } : { start: '08:00', end: '17:00' };
+    db.roster['U-demo-3|' + d] = Math.floor(i / 7) % 2 ? { off: true } : { start: '09:30', end: '18:30' };
+  }
   const emp = (u) => db.employees.find((e) => e.userId === u);
   const leaveOn = (u, d) => db.leaves.find((l) => l.userId === u && l.status === 'approved' && l.fromDate <= d && d <= l.toDate);
   const copy = (o) => JSON.parse(JSON.stringify(o));
@@ -92,7 +107,34 @@
       if (lv) t.leave = LT[lv.leaveType];
       return { serverTime: Date.now(), profile: { userId: ME, name: me.lineName, picture: '' }, employee: me,
         shop: { name: s.shop_name, lat: +s.shop_lat, lng: +s.shop_lng, radius: +s.radius_m, allowOutside: s.allow_outside === 'Y', maxAccuracy: +s.max_accuracy_m },
-        today: t };
+        today: t,
+        upcoming: [1, 2, 3, 4, 5, 6, 7].map((i) => { const x = addDays(d, i), l = leaveOn(ME, x); return { date: x, shift: shiftFor(me, x), leave: l ? LT[l.leaveType] : '' }; }) };
+    },
+    roster(b) {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month || '')) throw err('BAD_INPUT', 'เดือนไม่ถูกต้อง');
+      const days = [];
+      for (let d = b.month + '-01'; d.slice(0, 7) === b.month; d = addDays(d, 1)) days.push(d);
+      return { month: b.month, today: today(), days: days, presets: presets(), canEdit: emp(ME).role === 'manager',
+        employees: db.employees.filter((e) => e.status === 'active').map((e) => {
+          const cells = {};
+          days.forEach((d) => {
+            const r = db.roster[e.userId + '|' + d], l = leaveOn(e.userId, d);
+            cells[d] = { shift: r ? (r.off ? null : { start: r.start, end: r.end }) : weekly(e, d), set: !!r, leave: l ? LT[l.leaveType] : '' };
+          });
+          return { userId: e.userId, name: e.name, schedule: e.schedule, cells: cells };
+        }) };
+    },
+    adminSaveRoster(b) {
+      if (!b.changes || !b.changes.length) throw err('BAD_INPUT', 'ไม่มีรายการที่เปลี่ยน');
+      b.changes.forEach((c) => {
+        if (c.date < today()) throw err('BAD_INPUT', 'แก้กะของวันที่ผ่านมาแล้วไม่ได้');
+        if (!c.reset && !c.off && !(c.start && c.end && c.end > c.start)) throw err('BAD_INPUT', 'เวลาเลิกงานต้องหลังเวลาเข้างาน');
+      });
+      b.changes.forEach((c) => {
+        const k = c.userId + '|' + c.date;
+        if (c.reset) delete db.roster[k]; else db.roster[k] = c.off ? { off: true } : { start: c.start, end: c.end };
+      });
+      return { saved: b.changes.length };
     },
     checkin(b) {
       const d = today(), mine = db.attendance.filter((r) => r.userId === ME && r.date === d);

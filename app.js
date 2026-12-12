@@ -279,6 +279,17 @@
       '</div><div class="badges">' + recBadges(r) + '</div></div>';
   }
 
+  /** กะ 7 วันข้างหน้า (ตามตารางกะรายเดือน) */
+  function upcomingCard() {
+    const up = S.me.upcoming;
+    if (!up || !up.length) return '';
+    const day = (d) => new Date(d + 'T12:00:00+07:00').toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Bangkok' });
+    return '<section class="card upcoming"><h3>กะ 7 วันข้างหน้า</h3>' + up.map((u) =>
+      '<div class="up-row"><span>' + esc(day(u.date)) + '</span>' + (u.leave ? '<span class="badge warn">' + esc(u.leave) + '</span>' : '') +
+      '<span class="badge' + (u.shift ? '' : ' mute') + '">' + (u.shift ? esc(u.shift.start + '–' + u.shift.end) : 'วันหยุด') + '</span></div>').join('') +
+      '<a class="up-link" href="roster.html' + (/[?&]demo=1(&|$)/.test(location.search) ? '?demo=1' : '') + '">ดูตารางกะทั้งเดือน →</a></section>';
+  }
+
   function renderCheckin() {
     const t = S.me.today, e = S.me.employee;
     const next = !t.in ? 'in' : !t.out ? 'out' : null;
@@ -296,7 +307,8 @@
         '<input type="file" id="file" accept="image/*" capture="user" hidden>' +
         '<button class="btn big ' + next + '" id="shoot">📸 ถ่ายภาพ' + (next === 'in' ? 'เช็คอินเข้างาน' : 'เช็คเอาท์ออกงาน') + '</button>' +
         '<p class="hint">ระบบจะบันทึกภาพถ่าย พิกัด และเวลา พร้อมแจ้งผู้จัดการร้าน</p></section>' :
-        '<section class="card done">🎉 วันนี้ลงเวลาครบแล้ว ขอบคุณที่ตั้งใจทำงานนะคะ</section>');
+        '<section class="card done">🎉 วันนี้ลงเวลาครบแล้ว ขอบคุณที่ตั้งใจทำงานนะคะ</section>') +
+      upcomingCard();
 
     clearInterval(S.clockTimer);
     S.clockTimer = setInterval(() => { const c = $('#clock'); if (c) c.textContent = fmtTime(now()); }, 500);
@@ -543,15 +555,15 @@
 
   /* ---------- แท็บผู้จัดการ ---------- */
   async function renderAdmin() {
-    const tabs = [['today', 'วันนี้'], ['history', 'ย้อนหลัง ↗'], ['leaves', 'คำขอลา'], ['staff', 'พนักงาน'], ['report', 'รายงาน'], ['settings', 'ตั้งค่า']];
+    const tabs = [['today', 'วันนี้'], ['history', 'ย้อนหลัง ↗'], ['roster', 'ตารางกะ ↗'], ['leaves', 'คำขอลา'], ['staff', 'พนักงาน'], ['report', 'รายงาน'], ['settings', 'ตั้งค่า']];
     view().innerHTML = '<div class="chips" id="at">' + tabs.map((t) =>
       '<button class="chip' + (S.adminTab === t[0] ? ' on' : '') + '" data-t="' + t[0] + '">' + t[1] + '<i hidden></i></button>').join('') +
       '</div><div id="av" style="display:grid;gap:14px"></div>';
     $('#at').addEventListener('click', (ev) => {
       const b = ev.target.closest('.chip');
       if (!b) return;
-      if (b.dataset.t === 'history') { // หน้าประวัติย้อนหลังแยกต่างหาก (เปิดบนคอมพิวเตอร์ได้ด้วย)
-        location.href = 'history.html' + (/[?&]demo=1(&|$)/.test(location.search) ? '?demo=1' : '');
+      if (b.dataset.t === 'history' || b.dataset.t === 'roster') { // หน้าแยกต่างหาก (เปิดบนคอมพิวเตอร์ได้ด้วย)
+        location.href = b.dataset.t + '.html' + (/[?&]demo=1(&|$)/.test(location.search) ? '?demo=1' : '');
         return;
       }
       S.adminTab = b.dataset.t;
